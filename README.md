@@ -1,8 +1,32 @@
 # Bambu Lab A1 Card
 
 [![HACS](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
-[![Release](https://img.shields.io/github/v/release/hudsonbrendon/bambu-a1-card)](https://github.com/hudsonbrendon/bambu-a1-card/releases)
-[![Lint and Test](https://github.com/hudsonbrendon/bambu-a1-card/actions/workflows/lint.yml/badge.svg)](https://github.com/hudsonbrendon/bambu-a1-card/actions/workflows/lint.yml)
+[![Release](https://img.shields.io/github/v/release/raziel6453/bambu-a1-card)](https://github.com/raziel6453/bambu-a1-card/releases)
+[![Lint and Test](https://github.com/raziel6453/bambu-a1-card/actions/workflows/lint.yml/badge.svg)](https://github.com/raziel6453/bambu-a1-card/actions/workflows/lint.yml)
+
+> **Fork** of [hudsonbrendon/bambu-a1-card](https://github.com/hudsonbrendon/bambu-a1-card)
+> by Hudson Brendon (MIT). The card itself is the original; this fork adds one
+> optional feature and its install instructions.
+
+## What is different in this fork
+
+- **Spoolman spool per AMS slot**: an optional section with one button per slot,
+  in the filament colour from Spoolman, to assign or unassign spools. It works
+  together with the [BambuBuddy](https://github.com/raziel6453/bambu_telegram_bot)
+  Telegram bot, so changes made in Telegram and on the dashboard stay in sync.
+- Slots are laid out as the AMS Lite sits (1, 3 / 2, 4). Changes are locked
+  while printing, and nothing is shown as saved until the bot confirms it.
+- Hebrew translation for the new section.
+- Everything else, and every existing option, behaves as in the original. Without
+  the new options the card is the original card.
+
+| Dark | Light |
+|---|---|
+| ![Spool assignments, dark theme](assets/spool-assignments-dark.png) | ![Spool assignments, light theme](assets/spool-assignments-light.png) |
+
+Setup: [Install](#install) and [Spoolman AMS assignment](#spoolman-ams-assignment-optional).
+
+---
 
 Animated Lovelace card for the **Bambu Lab A1** and its **AMS lite**, through
 the `bambulab` integration (formerly `bambulab_local`) or

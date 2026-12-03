@@ -1,5 +1,6 @@
 import { LitElement, html, nothing, svg, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { live } from "lit/directives/live.js";
 import { A1_IMAGE, AMS_LITE_IMAGE, AMS_LITE_TINT_BASE, SPOOL_MASKS } from "./assets/images";
 import { BUSY_STATES, CARD_NAME, CARD_VERSION, JOB_STATES, PLATFORMS, TRAY_KEYS, type EntityKey, type PrinterState } from "./const";
 import { computeState, parseTray, resolveEntities, toMinutes, withRemain } from "./helpers/resolve";
@@ -69,6 +70,10 @@ export class BambuA1Card extends LitElement {
 
   public setConfig(config: BambuCardConfig): void {
     if (!config) throw new Error(localize("common.invalid_config"));
+    if (config.spool_assignment_entities && (config.spool_assignment_entities.length !== 4 ||
+      new Set(config.spool_assignment_entities).size !== 4 || config.spool_assignment_entities.some(id => !/^select\.[a-z0-9_]+$/.test(id)))) {
+      throw new Error("spool_assignment_entities must contain four distinct select entities in slot order.");
+    }
     this._config = {
       show_name: true,
       show_status: true,
@@ -107,8 +112,14 @@ export class BambuA1Card extends LitElement {
     if (changed.has("_config")) return true;
     const before = changed.get("hass") as HassObject | undefined;
     if (!before || !this.hass) return true;
-    const ids = [...Object.values(this._entities), ...(this._config.remain_entities ?? [])];
-    return ids.some((id) => id && before.states[id] !== this.hass!.states[id]);
+    const ids = [...Object.values(this._entities), ...(this._config.remain_entities ?? []),
+      ...(this._config.spool_assignment_entities ?? []), this._config.spool_assignment_result_entity];
+    if (ids.some((id) => id && before.states[id] !== this.hass!.states[id])) return true;
+    if (!this._config.spool_assignment_entities) return false;
+    const spoolStates = (h: HassObject) => Object.values(h.states).filter(s => this._spoolId(s) !== undefined);
+    const old = spoolStates(before);
+    const next = spoolStates(this.hass);
+    return old.length !== next.length || next.some(s => before.states[s.entity_id] !== s);
   }
 
   // ── helpers ──────────────────────────────────────────────────────────────
@@ -234,6 +245,7 @@ export class BambuA1Card extends LitElement {
           ${off ? nothing : this._renderJob(st)}
         </div>
         ${off || !this._config.show_ams ? nothing : this._renderAms(trays)}
+        ${this._config.show_ams ? this._renderSpoolAssignments(st) : nothing}
         ${off || this._config.compact_view ? nothing : this._renderStats(st)}
         ${this._renderToolbar(st)}
       </ha-card>
@@ -430,6 +442,75 @@ export class BambuA1Card extends LitElement {
     </div>`;
   }
 
+  private _spoolId(s: HassState): string | undefined {
+    const a = s.attributes;
+    const match = s.entity_id.match(/^sensor\.spoolman_spool_(\d+)$/);
+    if (!match && !(s.entity_id.startsWith("sensor.") && a.id != null &&
+        a.filament_id != null && Object.prototype.hasOwnProperty.call(a, "remaining_weight"))) return undefined;
+    const id = String(a.id ?? match?.[1] ?? "");
+    return /^[1-9]\d*$/.test(id) ? id : undefined;
+  }
+
+  private _spoolLabel(id: string, inventory: Map<string, HassState>): string {
+    if (id === "0") return "Unassigned";
+    const s = inventory.get(id);
+    if (!s || GONE.has(s.state)) return `#${id}`;
+    const a = s.attributes;
+    const name = [a.filament_vendor_name, a.filament_name ?? a.filament_material]
+      .filter(v => typeof v === "string" && v).join(" ");
+    const grams = a.remaining_weight;
+    const weight = typeof grams === "number" && Number.isFinite(grams) ? ` · ${Math.round(grams)} g` : "";
+    return `#${id}${name ? " · " + name : ""}${weight}`;
+  }
+
+  private async _assignSpool(event: Event, entity: HassState): Promise<void> {
+    const select = event.target as HTMLSelectElement;
+    const option = select.value;
+    // Never show an optimistic assignment: the bot must acknowledge via HA state.
+    select.value = entity.state;
+    if (option === entity.state || !this.hass || !Array.isArray(entity.attributes.options) ||
+        !entity.attributes.options.includes(option)) return;
+    try {
+      await this.hass.callService("select", "select_option", { entity_id: entity.entity_id, option });
+    } catch (error) {
+      fireEvent(this, "hass-notification", { message: `Spool assignment failed: ${String(error)}` });
+    }
+  }
+
+  private _renderSpoolAssignments(st: PrinterState): Template {
+    const ids = this._config.spool_assignment_entities;
+    if (!ids || !this.hass) return nothing;
+    const inventory = new Map<string, HassState>();
+    for (const s of Object.values(this.hass.states)) {
+      const id = this._spoolId(s);
+      if (id) inventory.set(id, s);
+    }
+    const locked = !["idle", "finished", "failed"].includes(st);
+    const resultId = this._config.spool_assignment_result_entity;
+    const result = resultId ? this.hass.states[resultId] : undefined;
+    return html`<section class="spool-assignments" aria-label="AMS spool assignments">
+      <div class="assignment-title">Spoolman · AMS${locked ? " (locked)" : ""}</div>
+      <div class="assignment-grid">
+      ${[0, 2, 1, 3].map(i => {
+        const entity = this.hass?.states[ids[i]];
+        const options = entity && Array.isArray(entity.attributes.options)
+          ? entity.attributes.options.filter((x): x is string => typeof x === "string" && /^\d+$/.test(x)) : [];
+        const available = entity && !GONE.has(entity.state) && options.includes(entity.state);
+        return html`<label class="assignment-slot">
+          <span>Slot ${i + 1}</span>
+          <select aria-label=${`AMS slot ${i + 1} spool`} ?disabled=${locked || !available}
+            .value=${live(available ? entity.state : "")}
+            @change=${(e: Event) => { if (available && !locked) void this._assignSpool(e, entity); }}>
+            ${!available ? html`<option value="">Unavailable</option>` : nothing}
+            ${options.map(id => html`<option value=${id} ?selected=${available && id === entity.state}>${this._spoolLabel(id, inventory)}</option>`)}
+          </select>
+        </label>`;
+      })}
+      </div>
+      ${result?.state === "Rejected" ? html`<div class="assignment-error" role="status">${String(result.attributes.error ?? "Assignment rejected")}</div>` : nothing}
+    </section>`;
+  }
+
   private _tempBlock(tempKey: "nozzle_temp" | "bed_temp", targetKey: "nozzle_target" | "bed_target", nameKey: string): Template {
     const temp = this._num(tempKey);
     if (temp === null && !this._entities[targetKey]) return nothing;
@@ -559,7 +640,7 @@ window.customCards.push({
   name: localize("common.name"),
   description: localize("common.description"),
   preview: true,
-  documentationURL: "https://github.com/hudsonbrendon/bambu-a1-card",
+  documentationURL: "https://github.com/raziel6453/bambu-a1-card",
   getEntitySuggestion: (hass: HassObject, entityId: string) => {
     const entry = hass.entities?.[entityId];
     if (!entry || !PLATFORMS.includes(entry.platform ?? "") || entry.translation_key !== "print_status" || !entry.device_id) return null;

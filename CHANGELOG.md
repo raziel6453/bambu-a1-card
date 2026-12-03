@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2
+
+- The card reserves three more grid rows when the spool section is shown, so
+  the next card in a sections dashboard no longer covers it.
+
 ## 0.4.1
 
 - Compact spool selectors: one button per slot in the filament colour from

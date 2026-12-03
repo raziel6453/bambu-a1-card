@@ -114,14 +114,20 @@ export class BambuA1Card extends LitElement {
     this._entities = resolveEntities(this.hass, this._config);
   }
 
+  /** Grid rows (56 px + gap) taken by the optional spool section. */
+  private get _extraRows(): number {
+    return this._config?.spool_assignment_entities && this._config.show_ams !== false ? 3 : 0;
+  }
+
   public getCardSize(): number {
-    return this._config?.compact_view ? 4 : 9;
+    return (this._config?.compact_view ? 4 : 9) + this._extraRows;
   }
 
   public getGridOptions() {
+    const extra = this._extraRows;
     return this._config?.compact_view
-      ? { columns: 6, rows: 4, min_columns: 4, min_rows: 3 }
-      : { columns: 6, rows: 9, min_columns: 4, min_rows: 6 };
+      ? { columns: 6, rows: 4 + extra, min_columns: 4, min_rows: 3 + extra }
+      : { columns: 6, rows: 9 + extra, min_columns: 4, min_rows: 6 + extra };
   }
 
   // ── lifecycle ────────────────────────────────────────────────────────────

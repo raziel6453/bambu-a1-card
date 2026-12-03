@@ -334,6 +334,18 @@ describe("Spoolman assignments", () => {
     expect($(el, ".assignment-grid")?.getAttribute("dir")).toBe("ltr");
   });
 
+  it("reserves grid rows for the section so the next card does not cover it", async () => {
+    const plain = await mount();
+    const withSpools = await mount({}, config);
+    const compact = await mount({}, { ...config, compact_view: true });
+    const hidden = await mount({}, { ...config, show_ams: false });
+    const rows = (el: CardEl) => (el as unknown as { getGridOptions(): { rows: number; min_rows: number } }).getGridOptions();
+    expect(rows(plain)).toMatchObject({ rows: 9, min_rows: 6 });
+    expect(rows(withSpools)).toMatchObject({ rows: 12, min_rows: 9 });
+    expect(rows(compact)).toMatchObject({ rows: 7, min_rows: 6 });
+    expect(rows(hidden).rows).toBe(9);
+  });
+
   it("is absent without configuration and rejects invalid configuration", async () => {
     expect($(await mount(), ".spool-assignments")).toBeNull();
     for (const bad of [{ spool_assignment_entities: ids.slice(1) }, { spool_assignment_entities: [ids[0], ids[0], ids[1], ids[2]] },

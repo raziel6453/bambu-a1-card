@@ -111,3 +111,24 @@ npm run build   # dist/bambu-a1-card.js
 ## License
 
 MIT
+
+
+## Optional Spoolman AMS assignment controls
+
+Requires the compatible [BambuBuddy MQTT bridge](https://github.com/raziel6453/bambu_telegram_bot/blob/feature/ams-ha-sync/docs/ams-ha-sync.md), configured with your existing Home Assistant MQTT broker, and optionally the Spoolman HA integration for descriptive labels and remaining grams.
+
+Add these options to your existing card YAML (replace the entity IDs with the actual discovered MQTT entities, in numeric slot order):
+
+```yaml
+spool_assignment_entities:
+  - select.ams_slot_1_spool
+  - select.ams_slot_2_spool
+  - select.ams_slot_3_spool
+  - select.ams_slot_4_spool
+spool_assignment_result_entity: sensor.ams_assignment_result
+```
+
+The optional section displays slots 1, 3 / 2, 4 in the physical AMS Lite arrangement. Choices come from the bot's MQTT select options; 0 means Unassigned. When matching Spoolman sensors are available, labels include spool name and remaining grams. The original AMS telemetry and printer controls are unchanged. The selector waits for authoritative HA state rather than showing an optimistic change; the bot rejects duplicates and changes while printing. This does not program the printer's own filament metadata.
+
+Do not load both the upstream card JavaScript and this fork simultaneously: they register the same custom element. Once a tested release is available, replace the upstream resource with the fork. This development branch contains source changes, not a rebuilt release bundle. Run lint, typecheck, tests and build before installing.
+

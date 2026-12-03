@@ -228,7 +228,7 @@ describe("Spoolman assignments", () => {
     await el.updateComplete;
     const selects = $$(el, ".assignment-slot select") as HTMLSelectElement[];
     expect(selects.map(s => s.getAttribute("aria-label"))).toEqual([1, 3, 2, 4].map(i => `Slot ${i} · Spoolman · AMS`));
-    expect(selects[0].selectedOptions[0].textContent).toContain("#41 · Olive PLA · 750 g");
+    expect(selects[0].selectedOptions[0].textContent).toBe("#41 · Olive PLA");
     selects[0].value = "42";
     selects[0].dispatchEvent(new Event("change"));
     expect(hass.calls).toContainEqual(["select", "select_option", { entity_id: ids[0], option: "42" }]);
@@ -276,7 +276,7 @@ describe("Spoolman assignments", () => {
     const el = await show(hass);
     await choose(el, "42");
     expect(selects(el).every((s) => s.disabled)).toBe(true);
-    expect($(el, ".assignment-detail")?.textContent).toContain("Waiting");
+    expect(selects(el)[0].title).toContain("Waiting");
     expect(selects(el)[0].value).toBe("41");
     await update(el, resultId, rejected(2));
     expect($(el, ".assignment-error")?.textContent).toContain("Already assigned");
@@ -312,13 +312,25 @@ describe("Spoolman assignments", () => {
     expect(selects(el)[0].disabled).toBe(true);
   });
 
-  it("shows id, filament name and weight under each slot and follows inventory changes", async () => {
-    const el = await show(assignmentHass());
-    const detail = () => $(el, ".assignment-detail")!.textContent;
-    expect(detail()).toContain("#41 · Olive PLA · 750 g");
+  it("is one coloured button per slot with a short, numerically sorted list", async () => {
+    const hass = assignmentHass();
+    const ent = hass.states[ids[0]];
+    hass.states[ids[0]] = { ...ent, attributes: { options: ["0", "100", "9", "41", "42"] } };
+    const el = await show(hass);
+    expect([...selects(el)[0].options].map((o) => o.value)).toEqual(["0", "9", "41", "42", "100"]);
+    expect($(el, ".assignment-detail")).toBeNull();
+    const button = () => $(el, ".spool-button") as HTMLElement;
+    expect(button().classList.contains("no-color")).toBe(true);
+    expect(selects(el)[0].title).toBe("#41 · Olive PLA · 750 g");
     const spool = el.hass.states["sensor.spoolman_spool_41"];
-    await update(el, spool.entity_id, { ...spool, attributes: { ...spool.attributes, remaining_weight: 612.4 } });
-    expect(detail()).toContain("612 g");
+    await update(el, spool.entity_id, { ...spool, attributes: { ...spool.attributes, filament_color_hex: "FFEB3B", remaining_weight: 612.4 } });
+    expect(button().style.getPropertyValue("--spool-color")).toBe("#ffeb3b");
+    expect(button().style.getPropertyValue("--spool-text")).toBe("#000");
+    expect(selects(el)[0].title).toContain("612 g");
+    await update(el, spool.entity_id, { ...spool, attributes: { ...spool.attributes, filament_multi_color_hexes: "1A1A1A,FFFFFF" } });
+    expect(button().style.getPropertyValue("--spool-text")).toBe("#fff");
+    await update(el, spool.entity_id, { ...spool, attributes: { ...spool.attributes, filament_color_hex: "red;x:y" } });
+    expect(button().classList.contains("no-color")).toBe(true);
     expect($(el, ".assignment-grid")?.getAttribute("dir")).toBe("ltr");
   });
 

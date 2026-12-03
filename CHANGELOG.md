@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- Compact spool selectors: one button per slot in the filament colour from
+  Spoolman, list sorted by spool ID, remaining grams in the tooltip.
+
 ## 0.4.0
 
 - Fork: optional Spoolman AMS slot assignment through BambuBuddy

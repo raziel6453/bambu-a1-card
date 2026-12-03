@@ -92,8 +92,9 @@ spool_assignment_result_entity: sensor.bambubuddy_ams_assignment_result
 
 - Slots are drawn as the AMS Lite sits: 1, 3 / 2, 4 (also in right-to-left
   languages).
-- Each slot shows the spool ID and, when the Spoolman integration provides a
-  sensor for it, the filament name and remaining grams.
+- Each slot is one button in the filament colour from Spoolman (neutral when
+  Spoolman has no colour), labelled with the spool ID and name. The list is
+  sorted by spool ID; hovering shows the remaining grams.
 - A choice is not shown as saved until BambuBuddy publishes it. Rejections, and
   no answer within 30 seconds, are reported under the selectors.
 - Selectors are locked unless the printer is idle, finished or failed. The bot

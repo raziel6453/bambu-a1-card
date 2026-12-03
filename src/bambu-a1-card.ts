@@ -24,6 +24,15 @@ export const ASSIGN_TIMEOUT_MS = 30_000;
 /** Physical AMS Lite arrangement: 1 3 / 2 4. */
 const AMS_LITE_ORDER = [0, 2, 1, 3];
 
+/** Black or white text, whichever reads better on a #rrggbb background. */
+function readableOn(hex: string): string {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff";
+}
+
 interface PendingAssignment {
   slot: number;
   option: string;
@@ -486,6 +495,7 @@ export class BambuA1Card extends LitElement {
     return /^[1-9]\d*$/.test(id) ? id : undefined;
   }
 
+  /** "#72 · 3DJAKE Black": what the list and the button show. */
   private _spoolLabel(id: string, inventory: Map<string, HassState>): string {
     if (id === "0") return this._t("spool.unassigned");
     const s = inventory.get(id);
@@ -493,10 +503,21 @@ export class BambuA1Card extends LitElement {
     const a = s.attributes;
     const name = [a.filament_vendor_name, a.filament_name ?? a.filament_material]
       .filter((v) => typeof v === "string" && v).join(" ");
-    const raw = a.remaining_weight;
+    return `#${id}${name ? " · " + name : ""}`;
+  }
+
+  /** Full label with remaining grams, for the tooltip. */
+  private _spoolTitle(id: string, inventory: Map<string, HassState>): string {
+    const raw = inventory.get(id)?.attributes.remaining_weight;
     const grams = raw === null || raw === undefined || raw === "" ? NaN : Number(raw);
-    const weight = Number.isFinite(grams) ? ` · ${Math.round(grams)} g` : "";
-    return `#${id}${name ? " · " + name : ""}${weight}`;
+    return this._spoolLabel(id, inventory) + (Number.isFinite(grams) ? ` · ${Math.round(grams)} g` : "");
+  }
+
+  /** Filament colour from Spoolman (first of a multi-colour filament), or undefined. */
+  private _spoolColor(id: string, inventory: Map<string, HassState>): string | undefined {
+    const a = inventory.get(id)?.attributes;
+    const raw = String(a?.filament_multi_color_hexes || a?.filament_color_hex || "").split(",")[0].trim().replace(/^#/, "");
+    return /^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(raw) ? `#${raw.slice(0, 6).toLowerCase()}` : undefined;
   }
 
   private _clearPending(): void {
@@ -569,17 +590,23 @@ export class BambuA1Card extends LitElement {
           const options = entity && Array.isArray(entity.attributes.options)
             ? entity.attributes.options.filter((x): x is string => typeof x === "string" && SPOOL_OPTION.test(x)) : [];
           const value = entity && !GONE.has(entity.state) && options.includes(entity.state) ? entity.state : undefined;
-          const label = value === undefined ? this._t("status.unavailable") : this._spoolLabel(value, inventory);
+          const sorted = [...options].sort((x, y) => Number(x) - Number(y));
+          const color = value ? this._spoolColor(value, inventory) : undefined;
+          const waiting = this._pending?.slot === i;
           const slot = this._t("ams.slot", { n: i + 1 });
+          const style = color ? `--spool-color:${color};--spool-text:${readableOn(color)}` : "";
           return html`<label class="assignment-slot">
-            <span>${slot}</span>
-            <select aria-label=${`${slot} · ${this._t("spool.title")}`} data-value=${value ?? ""}
-              ?disabled=${locked || value === undefined || this._pending !== undefined}
-              @change=${(e: Event) => { if (entity && value !== undefined && !locked) void this._assignSpool(e, i, entity); }}>
-              ${value === undefined ? html`<option value="">${this._t("status.unavailable")}</option>` : nothing}
-              ${options.map((id) => html`<option value=${id}>${this._spoolLabel(id, inventory)}</option>`)}
-            </select>
-            <span class="assignment-detail" dir="auto">${this._pending?.slot === i ? this._t("spool.waiting") : label}</span>
+            <span class="assignment-name">${slot}</span>
+            <span class="spool-button ${color ? "has-color" : "no-color"} ${waiting ? "waiting" : ""}" style=${style}>
+              <select aria-label=${`${slot} · ${this._t("spool.title")}`} data-value=${value ?? ""}
+                title=${waiting ? this._t("spool.waiting") : value ? this._spoolTitle(value, inventory) : this._t("status.unavailable")}
+                ?disabled=${locked || value === undefined || this._pending !== undefined}
+                @change=${(e: Event) => { if (entity && value !== undefined && !locked) void this._assignSpool(e, i, entity); }}>
+                ${value === undefined ? html`<option value="">${this._t("status.unavailable")}</option>` : nothing}
+                ${sorted.map((id) => html`<option value=${id}>${this._spoolLabel(id, inventory)}</option>`)}
+              </select>
+              <ha-icon icon=${waiting ? "mdi:timer-sand" : "mdi:chevron-down"}></ha-icon>
+            </span>
           </label>`;
         })}
       </div>

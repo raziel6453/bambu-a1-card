@@ -390,15 +390,29 @@ export const cardStyles = css`
   }
   .assignment-title { font-size: 0.82rem; font-weight: 500; margin-bottom: 8px; }
   .assignment-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .assignment-slot { display: flex; flex-direction: column; min-width: 0; gap: 4px; font-size: 0.8rem; }
-  .assignment-slot select {
-    width: 100%; min-width: 0; padding: 6px; border-radius: 6px;
-    border: 1px solid var(--bac-divider-color); color: var(--bac-primary-text-color);
-    background: var(--card-background-color, var(--ha-card-background, #fff));
-    font: inherit;
+  .assignment-slot { display: flex; flex-direction: column; min-width: 0; gap: 3px; }
+  .assignment-name { font-size: 0.72rem; color: var(--bac-secondary-text-color, var(--secondary-text-color)); }
+  .spool-button {
+    position: relative; display: flex; align-items: center; min-width: 0; height: 44px;
+    border-radius: 12px; overflow: hidden;
+    background: var(--spool-color, var(--secondary-background-color, rgba(127, 127, 127, 0.15)));
+    color: var(--spool-text, var(--bac-primary-text-color));
+    box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.35);
   }
-  .assignment-slot select:disabled { opacity: 0.6; }
-  .assignment-detail { color: var(--bac-secondary-text-color, var(--secondary-text-color)); font-size: 0.74rem; overflow-wrap: anywhere; }
+  .spool-button.no-color { box-shadow: inset 0 0 0 1px var(--bac-divider-color); }
+  .spool-button select {
+    appearance: none; -webkit-appearance: none; width: 100%; min-width: 0; height: 100%;
+    padding: 0 30px 0 12px; border: 0; margin: 0; background: transparent; color: inherit;
+    font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .spool-button select:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+  .spool-button select:disabled { cursor: default; }
+  .spool-button:has(select:disabled) { opacity: 0.55; }
+  .spool-button.waiting { opacity: 0.8; }
+  /* The open list uses the card colours, not the spool colour. */
+  .spool-button option { background: var(--card-background-color, #fff); color: var(--primary-text-color, #000); font-weight: 400; }
+  .spool-button ha-icon { position: absolute; right: 8px; pointer-events: none; --mdc-icon-size: 20px; }
   .assignment-error { color: var(--error-color); font-size: 0.8rem; margin-top: 8px; }
 
   /* ── stats ──────────────────────────────────────────────────────────── */

@@ -62,6 +62,10 @@ export interface BambuCardConfig {
   tint_spools?: boolean;
   /** Entities with the estimated remaining % of slots 1..4, for spools without RFID. */
   remain_entities?: string[];
+  /** MQTT select entities for AMS slots 1..4, in numeric order. */
+  spool_assignment_entities?: string[];
+  /** Optional bot result sensor for the most recent HA assignment. */
+  spool_assignment_result_entity?: string;
   compact_view?: boolean;
   /** Temperature step of the −/+ buttons, °C. */
   temperature_step?: number;

@@ -383,6 +383,23 @@ export const cardStyles = css`
     color: var(--bac-accent);
   }
 
+  .spool-assignments {
+    border-top: 1px solid var(--bac-divider-color);
+    padding: 10px 12px;
+    color: var(--bac-primary-text-color);
+  }
+  .assignment-title { font-size: 0.82rem; font-weight: 500; margin-bottom: 8px; }
+  .assignment-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .assignment-slot { display: flex; flex-direction: column; min-width: 0; gap: 4px; font-size: 0.8rem; }
+  .assignment-slot select {
+    width: 100%; min-width: 0; padding: 6px; border-radius: 6px;
+    border: 1px solid var(--bac-divider-color); color: var(--bac-primary-text-color);
+    background: var(--card-background-color, var(--ha-card-background, #fff));
+    font: inherit;
+  }
+  .assignment-slot select:disabled { opacity: 0.6; }
+  .assignment-error { color: var(--error-color); font-size: 0.8rem; margin-top: 8px; }
+
   /* ── stats ──────────────────────────────────────────────────────────── */
   .stats {
     border-top: 1px solid var(--bac-divider-color);

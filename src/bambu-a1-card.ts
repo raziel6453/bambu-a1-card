@@ -70,7 +70,7 @@ export class BambuA1Card extends LitElement {
 
   public setConfig(config: BambuCardConfig): void {
     if (!config) throw new Error(localize("common.invalid_config"));
-    if (config.spool_assignment_entities && (config.spool_assignment_entities.length !== 4 ||
+    if (config.spool_assignment_entities && (!Array.isArray(config.spool_assignment_entities) || config.spool_assignment_entities.length !== 4 ||
       new Set(config.spool_assignment_entities).size !== 4 || config.spool_assignment_entities.some(id => !/^select\.[a-z0-9_]+$/.test(id)))) {
       throw new Error("spool_assignment_entities must contain four distinct select entities in slot order.");
     }
@@ -469,11 +469,11 @@ export class BambuA1Card extends LitElement {
     // Never show an optimistic assignment: the bot must acknowledge via HA state.
     select.value = entity.state;
     if (option === entity.state || !this.hass || !Array.isArray(entity.attributes.options) ||
-        !entity.attributes.options.includes(option)) return;
+        !entity.attributes.options.includes(option) || !/^(0|[1-9][0-9]{0,9})$/.test(option)) return;
     try {
       await this.hass.callService("select", "select_option", { entity_id: entity.entity_id, option });
-    } catch (error) {
-      fireEvent(this, "hass-notification", { message: `Spool assignment failed: ${String(error)}` });
+    } catch {
+      fireEvent(this, "hass-notification", { message: "Spool assignment failed. Check connection and permissions." });
     }
   }
 
@@ -494,7 +494,7 @@ export class BambuA1Card extends LitElement {
       ${[0, 2, 1, 3].map(i => {
         const entity = this.hass?.states[ids[i]];
         const options = entity && Array.isArray(entity.attributes.options)
-          ? entity.attributes.options.filter((x): x is string => typeof x === "string" && /^\d+$/.test(x)) : [];
+          ? entity.attributes.options.filter((x): x is string => typeof x === "string" && /^(0|[1-9][0-9]{0,9})$/.test(x)) : [];
         const available = entity && !GONE.has(entity.state) && options.includes(entity.state);
         return html`<label class="assignment-slot">
           <span>Slot ${i + 1}</span>

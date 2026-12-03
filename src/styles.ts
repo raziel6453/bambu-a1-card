@@ -398,6 +398,7 @@ export const cardStyles = css`
     font: inherit;
   }
   .assignment-slot select:disabled { opacity: 0.6; }
+  .assignment-detail { color: var(--bac-secondary-text-color, var(--secondary-text-color)); font-size: 0.74rem; overflow-wrap: anywhere; }
   .assignment-error { color: var(--error-color); font-size: 0.8rem; margin-top: 8px; }
 
   /* ── stats ──────────────────────────────────────────────────────────── */

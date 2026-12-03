@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from "vitest";
-import "../src/bambu-a1-card";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { ASSIGN_TIMEOUT_MS } from "../src/bambu-a1-card";
 import { CARD_NAME } from "../src/const";
 import { computeState, parseTray, resolveEntities, withRemain } from "../src/bambu-a1-card";
 import type { BambuCardConfig, HassObject, HassState } from "../src/types";
@@ -222,12 +222,12 @@ describe("Spoolman assignments", () => {
     return hass;
   }
   it("renders the four physical slots, sends selection, and waits for HA state", async () => {
-    const el = await mount({ status: "idle" }, { spool_assignment_entities: ids, spool_assignment_result_entity: resultId });
+    const el = await mount({ status: "idle" }, { language: "en", spool_assignment_entities: ids, spool_assignment_result_entity: resultId });
     const hass = assignmentHass();
     el.hass = hass;
     await el.updateComplete;
     const selects = $$(el, ".assignment-slot select") as HTMLSelectElement[];
-    expect(selects.map(s => s.getAttribute("aria-label"))).toEqual([1, 3, 2, 4].map(i => `AMS slot ${i} spool`));
+    expect(selects.map(s => s.getAttribute("aria-label"))).toEqual([1, 3, 2, 4].map(i => `Slot ${i} · Spoolman · AMS`));
     expect(selects[0].selectedOptions[0].textContent).toContain("#41 · Olive PLA · 750 g");
     selects[0].value = "42";
     selects[0].dispatchEvent(new Event("change"));
@@ -237,13 +237,107 @@ describe("Spoolman assignments", () => {
     await el.updateComplete;
     expect(selects[0].value).toBe("42");
   });
-  it("locks during printing and shows the bot rejection", async () => {
-    const el = await mount({}, { spool_assignment_entities: ids, spool_assignment_result_entity: resultId });
-    const hass = assignmentHass("running");
-    hass.states[resultId] = { entity_id: resultId, state: "Rejected", attributes: { error: "Already assigned" } };
+  const rejected = (sequence: number, error = "Already assigned"): HassState => ({
+    entity_id: resultId, state: "Rejected", attributes: { ok: false, slot: 1, spool_id: 42, error, sequence },
+  });
+  const config = { language: "en", spool_assignment_entities: ids, spool_assignment_result_entity: resultId };
+  const selects = (el: CardEl) => $$(el, ".assignment-slot select") as HTMLSelectElement[];
+  async function show(hass: HassObject) {
+    const el = await mount({}, config);
     el.hass = hass;
     await el.updateComplete;
-    expect(($$(el, ".assignment-slot select") as HTMLSelectElement[]).every(s => s.disabled)).toBe(true);
+    return el;
+  }
+  async function choose(el: CardEl, value: string) {
+    selects(el)[0].value = value;
+    selects(el)[0].dispatchEvent(new Event("change"));
+    await el.updateComplete;
+  }
+  async function update(el: CardEl, id: string, next: HassState) {
+    el.hass = { ...el.hass, states: { ...el.hass.states, [id]: next } };
+    await el.updateComplete;
+  }
+  afterEach(() => vi.useRealTimers());
+
+  it.each(["running", "pause", "prepare", "offline", "unavailable"])("locks while %s", async (status) => {
+    const el = await show(assignmentHass(status));
+    expect(selects(el).every((s) => s.disabled)).toBe(true);
+  });
+
+  it("does not show a rejection left over from an earlier request", async () => {
+    const hass = assignmentHass();
+    hass.states[resultId] = rejected(1);
+    expect($(await show(hass), ".assignment-error")).toBeNull();
+  });
+
+  it("waits, then shows the bot's rejection for this request only", async () => {
+    const hass = assignmentHass();
+    hass.states[resultId] = rejected(1, "old");
+    const el = await show(hass);
+    await choose(el, "42");
+    expect(selects(el).every((s) => s.disabled)).toBe(true);
+    expect($(el, ".assignment-detail")?.textContent).toContain("Waiting");
+    expect(selects(el)[0].value).toBe("41");
+    await update(el, resultId, rejected(2));
     expect($(el, ".assignment-error")?.textContent).toContain("Already assigned");
+    expect(selects(el)[0].disabled).toBe(false);
+    expect(selects(el)[0].value).toBe("41");
+  });
+
+  it("reports a missing answer and a failed service call", async () => {
+    const hass = assignmentHass();
+    const el = await show(hass);
+    vi.useFakeTimers();
+    await choose(el, "42");
+    vi.advanceTimersByTime(ASSIGN_TIMEOUT_MS);
+    await el.updateComplete;
+    expect($(el, ".assignment-error")?.textContent).toContain("No confirmation");
+    vi.useRealTimers();
+    el.hass = { ...hass, callService: () => Promise.reject(new Error("private detail")) };
+    await el.updateComplete;
+    await choose(el, "42");
+    await el.updateComplete;
+    expect($(el, ".assignment-error")?.textContent).toContain("failed");
+    expect($(el, ".assignment-error")?.textContent).not.toContain("private detail");
+    expect(selects(el)[0].value).toBe("41");
+  });
+
+  it("keeps the selection correct when the option list changes", async () => {
+    const el = await show(assignmentHass());
+    const entity = el.hass.states[ids[0]];
+    await update(el, ids[0], { ...entity, state: "42", attributes: { options: ["0", "7", "41", "42"] } });
+    expect(selects(el)[0].value).toBe("42");
+    await update(el, ids[0], { ...entity, state: "unavailable" });
+    expect(selects(el)[0].value).toBe("");
+    expect(selects(el)[0].disabled).toBe(true);
+  });
+
+  it("shows id, filament name and weight under each slot and follows inventory changes", async () => {
+    const el = await show(assignmentHass());
+    const detail = () => $(el, ".assignment-detail")!.textContent;
+    expect(detail()).toContain("#41 · Olive PLA · 750 g");
+    const spool = el.hass.states["sensor.spoolman_spool_41"];
+    await update(el, spool.entity_id, { ...spool, attributes: { ...spool.attributes, remaining_weight: 612.4 } });
+    expect(detail()).toContain("612 g");
+    expect($(el, ".assignment-grid")?.getAttribute("dir")).toBe("ltr");
+  });
+
+  it("is absent without configuration and rejects invalid configuration", async () => {
+    expect($(await mount(), ".spool-assignments")).toBeNull();
+    for (const bad of [{ spool_assignment_entities: ids.slice(1) }, { spool_assignment_entities: [ids[0], ids[0], ids[1], ids[2]] },
+      { spool_assignment_result_entity: "switch.x" }]) {
+      const el = document.createElement(CARD_NAME) as CardEl;
+      expect(() => el.setConfig({ type: "x", ...bad })).toThrow();
+    }
+  });
+
+  it("does not throw when the original card already registered the element", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const count = window.customCards?.length;
+    vi.resetModules();
+    await import("../src/bambu-a1-card");
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("already registered"));
+    expect(window.customCards?.length).toBe(count);
+    error.mockRestore();
   });
 });

@@ -1,0 +1,19 @@
+{
+  "status": {
+    "unavailable": "לא זמין"
+  },
+  "ams": {
+    "empty": "ריק",
+    "external": "חיצוני",
+    "slot": "סלוט {n}"
+  },
+  "spool": {
+    "title": "Spoolman · AMS",
+    "locked": "נעול",
+    "unassigned": "לא משויך",
+    "waiting": "ממתין ל-BambuBuddy…",
+    "rejected": "השיוך נדחה",
+    "no_answer": "לא התקבל אישור מ-BambuBuddy. ודא שהוא פועל ונסה שוב.",
+    "call_failed": "שיוך הספול נכשל. בדוק את החיבור וההרשאות."
+  }
+}

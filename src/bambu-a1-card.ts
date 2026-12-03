@@ -1,6 +1,5 @@
 import { LitElement, html, nothing, svg, type PropertyValues, type TemplateResult } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
-import { live } from "lit/directives/live.js";
+import { property, state } from "lit/decorators.js";
 import { A1_IMAGE, AMS_LITE_IMAGE, AMS_LITE_TINT_BASE, SPOOL_MASKS } from "./assets/images";
 import { BUSY_STATES, CARD_NAME, CARD_VERSION, JOB_STATES, PLATFORMS, TRAY_KEYS, type EntityKey, type PrinterState } from "./const";
 import { computeState, parseTray, resolveEntities, toMinutes, withRemain } from "./helpers/resolve";
@@ -19,6 +18,17 @@ console.info(
 type Template = TemplateResult | typeof nothing;
 
 const GONE = new Set(["unavailable", "unknown", ""]);
+const SPOOL_OPTION = /^(0|[1-9][0-9]{0,9})$/;
+/** How long to wait for BambuBuddy; it may first ask the printer for a fresh report. */
+export const ASSIGN_TIMEOUT_MS = 30_000;
+/** Physical AMS Lite arrangement: 1 3 / 2 4. */
+const AMS_LITE_ORDER = [0, 2, 1, 3];
+
+interface PendingAssignment {
+  slot: number;
+  option: string;
+  sequence: unknown;
+}
 /** Stages that say nothing more than the print status itself. */
 const PLAIN_STAGES = new Set(["printing", "idle", "none", "unknown", "unavailable", "auto_bed_leveling_complete", ""]);
 
@@ -26,12 +36,14 @@ function fireEvent(node: HTMLElement, type: string, detail?: unknown): void {
   node.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
 }
 
-@customElement(CARD_NAME)
 export class BambuA1Card extends LitElement {
   static styles = cardStyles;
 
   @property({ attribute: false }) public hass?: HassObject;
   @state() private _config!: BambuCardConfig;
+  @state() private _pending?: PendingAssignment;
+  @state() private _assignError?: string;
+  private _pendingTimer?: number;
 
   private _entities: ResolvedEntities = {};
 
@@ -70,10 +82,17 @@ export class BambuA1Card extends LitElement {
 
   public setConfig(config: BambuCardConfig): void {
     if (!config) throw new Error(localize("common.invalid_config"));
-    if (config.spool_assignment_entities && (!Array.isArray(config.spool_assignment_entities) || config.spool_assignment_entities.length !== 4 ||
-      new Set(config.spool_assignment_entities).size !== 4 || config.spool_assignment_entities.some(id => !/^select\.[a-z0-9_]+$/.test(id)))) {
+    const slots: unknown = config.spool_assignment_entities;
+    if (slots !== undefined && (!Array.isArray(slots) || slots.length !== 4 || new Set(slots).size !== 4 ||
+        !slots.every((id) => typeof id === "string" && /^select\.[a-z0-9_]+$/.test(id)))) {
       throw new Error("spool_assignment_entities must contain four distinct select entities in slot order.");
     }
+    const result: unknown = config.spool_assignment_result_entity;
+    if (result !== undefined && (typeof result !== "string" || !/^sensor\.[a-z0-9_]+$/.test(result))) {
+      throw new Error("spool_assignment_result_entity must be a sensor entity.");
+    }
+    this._clearPending();
+    this._assignError = undefined;
     this._config = {
       show_name: true,
       show_status: true,
@@ -97,7 +116,21 @@ export class BambuA1Card extends LitElement {
   }
 
   // ── lifecycle ────────────────────────────────────────────────────────────
+  public disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._clearPending();
+  }
+
+  protected updated(): void {
+    // Always show what Home Assistant reports, never what was merely clicked.
+    // Done after render because the options must exist before the value is set.
+    for (const select of this.renderRoot.querySelectorAll<HTMLSelectElement>(".assignment-slot select")) {
+      select.value = select.dataset.value ?? "";
+    }
+  }
+
   protected willUpdate(changed: PropertyValues): void {
+    if (changed.has("hass")) this._settlePending();
     if (!changed.has("hass") || !this._config) return;
     const before = changed.get("hass") as HassObject | undefined;
     if (!before || before.entities !== this.hass?.entities || before.devices !== this.hass?.devices || !this._entities.print_status) {
@@ -109,7 +142,7 @@ export class BambuA1Card extends LitElement {
   }
 
   protected shouldUpdate(changed: PropertyValues): boolean {
-    if (changed.has("_config")) return true;
+    if (changed.has("_config") || changed.has("_pending") || changed.has("_assignError")) return true;
     const before = changed.get("hass") as HassObject | undefined;
     if (!before || !this.hass) return true;
     const ids = [...Object.values(this._entities), ...(this._config.remain_entities ?? []),
@@ -443,37 +476,78 @@ export class BambuA1Card extends LitElement {
   }
 
   private _spoolId(s: HassState): string | undefined {
+    if (!s.entity_id.startsWith("sensor.")) return undefined;
     const a = s.attributes;
     const match = s.entity_id.match(/^sensor\.spoolman_spool_(\d+)$/);
-    if (!match && !(s.entity_id.startsWith("sensor.") && a.id != null &&
-        a.filament_id != null && Object.prototype.hasOwnProperty.call(a, "remaining_weight"))) return undefined;
+    if (!match && !(a.id != null && a.filament_id != null && Object.prototype.hasOwnProperty.call(a, "remaining_weight"))) {
+      return undefined;
+    }
     const id = String(a.id ?? match?.[1] ?? "");
     return /^[1-9]\d*$/.test(id) ? id : undefined;
   }
 
   private _spoolLabel(id: string, inventory: Map<string, HassState>): string {
-    if (id === "0") return "Unassigned";
+    if (id === "0") return this._t("spool.unassigned");
     const s = inventory.get(id);
     if (!s || GONE.has(s.state)) return `#${id}`;
     const a = s.attributes;
     const name = [a.filament_vendor_name, a.filament_name ?? a.filament_material]
-      .filter(v => typeof v === "string" && v).join(" ");
-    const grams = a.remaining_weight;
-    const weight = typeof grams === "number" && Number.isFinite(grams) ? ` · ${Math.round(grams)} g` : "";
+      .filter((v) => typeof v === "string" && v).join(" ");
+    const raw = a.remaining_weight;
+    const grams = raw === null || raw === undefined || raw === "" ? NaN : Number(raw);
+    const weight = Number.isFinite(grams) ? ` · ${Math.round(grams)} g` : "";
     return `#${id}${name ? " · " + name : ""}${weight}`;
   }
 
-  private async _assignSpool(event: Event, entity: HassState): Promise<void> {
+  private _clearPending(): void {
+    window.clearTimeout(this._pendingTimer);
+    this._pending = undefined;
+  }
+
+  private _resultState(): HassState | undefined {
+    const id = this._config?.spool_assignment_result_entity;
+    return id ? this.hass?.states[id] : undefined;
+  }
+
+  /** Resolve a request from the bot's answer or from the authoritative slot state. */
+  private _settlePending(): void {
+    const pending = this._pending;
+    if (!pending || !this.hass) return;
+    const result = this._resultState();
+    const a = result?.attributes;
+    const answered = a !== undefined && a.sequence !== pending.sequence &&
+      Number(a.slot) === pending.slot + 1 && String(a.spool_id) === pending.option;
+    // Judge by the attribute: HA may update state and attributes separately.
+    if (answered && a.ok === false) {
+      this._assignError = typeof a.error === "string" && a.error ? a.error : this._t("spool.rejected");
+      this._clearPending();
+    } else if (this.hass.states[this._config.spool_assignment_entities?.[pending.slot] ?? ""]?.state === pending.option) {
+      this._clearPending();
+    }
+  }
+
+  private async _assignSpool(event: Event, slot: number, entity: HassState): Promise<void> {
     const select = event.target as HTMLSelectElement;
     const option = select.value;
     // Never show an optimistic assignment: the bot must acknowledge via HA state.
     select.value = entity.state;
-    if (option === entity.state || !this.hass || !Array.isArray(entity.attributes.options) ||
-        !entity.attributes.options.includes(option) || !/^(0|[1-9][0-9]{0,9})$/.test(option)) return;
+    const options = entity.attributes.options;
+    if (this._pending || option === entity.state || !this.hass || !SPOOL_OPTION.test(option) ||
+        !Array.isArray(options) || !options.includes(option)) return;
+    this._assignError = undefined;
+    const pending = { slot, option, sequence: this._resultState()?.attributes.sequence };
+    this._pending = pending;
+    this._pendingTimer = window.setTimeout(() => {
+      this._pending = undefined;
+      this._assignError = this._t("spool.no_answer");
+    }, ASSIGN_TIMEOUT_MS);
     try {
       await this.hass.callService("select", "select_option", { entity_id: entity.entity_id, option });
     } catch {
-      fireEvent(this, "hass-notification", { message: "Spool assignment failed. Check connection and permissions." });
+      if (this._pending !== pending) return;
+      this._clearPending();
+      this._assignError = this._t("spool.call_failed");
+      fireEvent(this, "hass-notification", { message: this._assignError });
     }
   }
 
@@ -485,29 +559,31 @@ export class BambuA1Card extends LitElement {
       const id = this._spoolId(s);
       if (id) inventory.set(id, s);
     }
+    // The bot enforces this too; here it only avoids offering a doomed request.
     const locked = !["idle", "finished", "failed"].includes(st);
-    const resultId = this._config.spool_assignment_result_entity;
-    const result = resultId ? this.hass.states[resultId] : undefined;
-    return html`<section class="spool-assignments" aria-label="AMS spool assignments">
-      <div class="assignment-title">Spoolman · AMS${locked ? " (locked)" : ""}</div>
-      <div class="assignment-grid">
-      ${[0, 2, 1, 3].map(i => {
-        const entity = this.hass?.states[ids[i]];
-        const options = entity && Array.isArray(entity.attributes.options)
-          ? entity.attributes.options.filter((x): x is string => typeof x === "string" && /^(0|[1-9][0-9]{0,9})$/.test(x)) : [];
-        const available = entity && !GONE.has(entity.state) && options.includes(entity.state);
-        return html`<label class="assignment-slot">
-          <span>Slot ${i + 1}</span>
-          <select aria-label=${`AMS slot ${i + 1} spool`} ?disabled=${locked || !available}
-            .value=${live(available ? entity.state : "")}
-            @change=${(e: Event) => { if (available && !locked) void this._assignSpool(e, entity); }}>
-            ${!available ? html`<option value="">Unavailable</option>` : nothing}
-            ${options.map(id => html`<option value=${id} ?selected=${available && id === entity.state}>${this._spoolLabel(id, inventory)}</option>`)}
-          </select>
-        </label>`;
-      })}
+    return html`<section class="spool-assignments" aria-label=${this._t("spool.title")}>
+      <div class="assignment-title">${this._t("spool.title")}${locked ? ` · ${this._t("spool.locked")}` : ""}</div>
+      <div class="assignment-grid" dir="ltr">
+        ${AMS_LITE_ORDER.map((i) => {
+          const entity = this.hass?.states[ids[i]];
+          const options = entity && Array.isArray(entity.attributes.options)
+            ? entity.attributes.options.filter((x): x is string => typeof x === "string" && SPOOL_OPTION.test(x)) : [];
+          const value = entity && !GONE.has(entity.state) && options.includes(entity.state) ? entity.state : undefined;
+          const label = value === undefined ? this._t("status.unavailable") : this._spoolLabel(value, inventory);
+          const slot = this._t("ams.slot", { n: i + 1 });
+          return html`<label class="assignment-slot">
+            <span>${slot}</span>
+            <select aria-label=${`${slot} · ${this._t("spool.title")}`} data-value=${value ?? ""}
+              ?disabled=${locked || value === undefined || this._pending !== undefined}
+              @change=${(e: Event) => { if (entity && value !== undefined && !locked) void this._assignSpool(e, i, entity); }}>
+              ${value === undefined ? html`<option value="">${this._t("status.unavailable")}</option>` : nothing}
+              ${options.map((id) => html`<option value=${id}>${this._spoolLabel(id, inventory)}</option>`)}
+            </select>
+            <span class="assignment-detail" dir="auto">${this._pending?.slot === i ? this._t("spool.waiting") : label}</span>
+          </label>`;
+        })}
       </div>
-      ${result?.state === "Rejected" ? html`<div class="assignment-error" role="status">${String(result.attributes.error ?? "Assignment rejected")}</div>` : nothing}
+      ${this._assignError ? html`<div class="assignment-error" role="alert" dir="auto">${this._assignError}</div>` : nothing}
     </section>`;
   }
 
@@ -635,15 +711,21 @@ declare global {
 }
 
 window.customCards = window.customCards || [];
-window.customCards.push({
-  type: CARD_NAME,
-  name: localize("common.name"),
-  description: localize("common.description"),
-  preview: true,
-  documentationURL: "https://github.com/raziel6453/bambu-a1-card",
-  getEntitySuggestion: (hass: HassObject, entityId: string) => {
-    const entry = hass.entities?.[entityId];
-    if (!entry || !PLATFORMS.includes(entry.platform ?? "") || entry.translation_key !== "print_status" || !entry.device_id) return null;
-    return { config: { type: `custom:${CARD_NAME}`, device: entry.device_id } };
-  },
-});
+if (customElements.get(CARD_NAME)) {
+  // The original card (or an older copy of this one) is loaded as well.
+  console.error(`${CARD_NAME} is already registered: keep only one of its dashboard resources.`);
+} else {
+  customElements.define(CARD_NAME, BambuA1Card);
+  window.customCards.push({
+    type: CARD_NAME,
+    name: localize("common.name"),
+    description: localize("common.description"),
+    preview: true,
+    documentationURL: "https://github.com/raziel6453/bambu-a1-card",
+    getEntitySuggestion: (hass: HassObject, entityId: string) => {
+      const entry = hass.entities?.[entityId];
+      if (!entry || !PLATFORMS.includes(entry.platform ?? "") || entry.translation_key !== "print_status" || !entry.device_id) return null;
+      return { config: { type: `custom:${CARD_NAME}`, device: entry.device_id } };
+    },
+  });
+}

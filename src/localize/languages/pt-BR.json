@@ -121,5 +121,14 @@
     "heatbed_surface_foreign_object_detection": "Verificando objetos na mesa",
     "idle": "Ociosa",
     "unknown": "Desconhecida"
+  },
+  "spool": {
+    "title": "Spoolman · AMS",
+    "locked": "bloqueado",
+    "unassigned": "Sem atribuição",
+    "waiting": "Aguardando o BambuBuddy…",
+    "rejected": "Atribuição recusada",
+    "no_answer": "Sem confirmação do BambuBuddy. Verifique se está em execução e tente novamente.",
+    "call_failed": "Falha ao atribuir o carretel. Verifique a conexão e as permissões."
   }
 }

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- Fork: optional Spoolman AMS slot assignment through BambuBuddy
+  (`spool_assignment_entities`, `spool_assignment_result_entity`), with
+  confirmation, rejection and timeout feedback.
+- Loading this card next to the original logs an error instead of throwing.
+- Hebrew strings for the assignment section.
+- Development dependencies updated to clear `npm audit` findings.
+
 ## 0.3.4
 
 - New `remain_entities` option: show an estimated remaining % for spools without RFID (the printer always reports 100). The slot chip opens that entity so it can be corrected.

@@ -1,8 +1,9 @@
 import en from "./languages/en.json";
+import he from "./languages/he.json";
 import ptBR from "./languages/pt-BR.json";
 import type { HassObject } from "../types";
 
-const TRANSLATIONS: Record<string, unknown> = { en, "pt-BR": ptBR, pt: ptBR };
+const TRANSLATIONS: Record<string, unknown> = { en, he, "pt-BR": ptBR, pt: ptBR };
 
 function lookup(dict: unknown, path: string[]): string | undefined {
   let cur: unknown = dict;

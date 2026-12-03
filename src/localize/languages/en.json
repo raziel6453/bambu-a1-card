@@ -121,5 +121,14 @@
     "heatbed_surface_foreign_object_detection": "Heatbed surface foreign object detection",
     "idle": "Idle",
     "unknown": "Unknown"
+  },
+  "spool": {
+    "title": "Spoolman · AMS",
+    "locked": "locked",
+    "unassigned": "Unassigned",
+    "waiting": "Waiting for BambuBuddy…",
+    "rejected": "Assignment rejected",
+    "no_answer": "No confirmation from BambuBuddy. Check that it is running, then retry.",
+    "call_failed": "Spool assignment failed. Check connection and permissions."
   }
 }

@@ -41,10 +41,64 @@ cards.
 
 ## Install
 
-HACS → Frontend → ⋮ → *Custom repositories* → add
-`https://github.com/hudsonbrendon/bambu-a1-card` as *Dashboard*, then install
-**Bambu Lab A1 Card**. Manual: copy `dist/bambu-a1-card.js` to `/config/www/`
-and add it as a JavaScript module resource.
+This is [raziel6453's fork](https://github.com/raziel6453/bambu-a1-card) of
+[hudsonbrendon/bambu-a1-card](https://github.com/hudsonbrendon/bambu-a1-card).
+It adds optional Spoolman AMS slot assignment. The card type stays
+`custom:bambu-a1-card`, so existing dashboards keep working.
+
+### Replace the original card with this fork
+
+Both use the same element name and install folder, so only one can be present.
+The HACS steps need a published release of this fork (0.4.0 or later).
+
+1. Back up Home Assistant, and copy your dashboard YAML (**Edit → Raw
+   configuration editor**) to a private file. Note the installed card version.
+2. **HACS → Bambu Lab A1 Card (original) → ⋮ → Remove**. Do not delete the card
+   from your dashboard; it shows an error until the fork is installed.
+3. **HACS → ⋮ → Custom repositories** → add
+   `https://github.com/raziel6453/bambu-a1-card`, type **Dashboard**. Open it and
+   **Download** version 0.4.0.
+4. **Settings → Dashboards → ⋮ → Resources**: there must be exactly one
+   `bambu-a1-card.js` entry. Remove old manual ones.
+5. Reload the browser without cache (in the mobile app: **Settings → Companion
+   app → Debugging → Reset frontend cache**). The browser console shows
+   `BAMBU-A1-CARD v0.4.0`.
+
+Manual alternative: copy `dist/bambu-a1-card.js` to `/config/www/` and add
+`/local/bambu-a1-card.js?v=0.4.0` as a JavaScript module resource (remove the
+other resource first).
+
+### Roll back
+
+Remove the fork in HACS, remove its custom repository, reinstall the original
+card, restore your saved dashboard YAML (the original ignores the two
+`spool_assignment_*` options, so restoring is optional) and reload without cache.
+
+## Spoolman AMS assignment (optional)
+
+Requires [BambuBuddy 2.1.0+](https://github.com/raziel6453/bambu_telegram_bot)
+with its [MQTT sync](https://github.com/raziel6453/bambu_telegram_bot/blob/main/docs/ams-ha-sync.md)
+configured. Add to the card YAML, in numeric slot order, using the entity IDs
+shown on the **BambuBuddy** device in Home Assistant:
+
+```yaml
+spool_assignment_entities:
+  - select.bambubuddy_ams_slot_1_spool
+  - select.bambubuddy_ams_slot_2_spool
+  - select.bambubuddy_ams_slot_3_spool
+  - select.bambubuddy_ams_slot_4_spool
+spool_assignment_result_entity: sensor.bambubuddy_ams_assignment_result
+```
+
+- Slots are drawn as the AMS Lite sits: 1, 3 / 2, 4 (also in right-to-left
+  languages).
+- Each slot shows the spool ID and, when the Spoolman integration provides a
+  sensor for it, the filament name and remaining grams.
+- A choice is not shown as saved until BambuBuddy publishes it. Rejections, and
+  no answer within 30 seconds, are reported under the selectors.
+- Selectors are locked unless the printer is idle, finished or failed. The bot
+  enforces the same rule itself.
+- The section follows `show_ams`.
 
 ## Configuration
 
@@ -111,24 +165,3 @@ npm run build   # dist/bambu-a1-card.js
 ## License
 
 MIT
-
-
-## Optional Spoolman AMS assignment controls
-
-Requires the compatible [BambuBuddy MQTT bridge](https://github.com/raziel6453/bambu_telegram_bot/blob/feature/ams-ha-sync/docs/ams-ha-sync.md), configured with your existing Home Assistant MQTT broker, and optionally the Spoolman HA integration for descriptive labels and remaining grams.
-
-Add these options to your existing card YAML (replace the entity IDs with the actual discovered MQTT entities, in numeric slot order):
-
-```yaml
-spool_assignment_entities:
-  - select.ams_slot_1_spool
-  - select.ams_slot_2_spool
-  - select.ams_slot_3_spool
-  - select.ams_slot_4_spool
-spool_assignment_result_entity: sensor.ams_assignment_result
-```
-
-The optional section displays slots 1, 3 / 2, 4 in the physical AMS Lite arrangement. Choices come from the bot's MQTT select options; 0 means Unassigned. When matching Spoolman sensors are available, labels include spool name and remaining grams. The original AMS telemetry and printer controls are unchanged. The selector waits for authoritative HA state rather than showing an optimistic change; the bot rejects duplicates and changes while printing. This does not program the printer's own filament metadata.
-
-Do not load both the upstream card JavaScript and this fork simultaneously: they register the same custom element. Once a tested release is available, replace the upstream resource with the fork. This development branch contains source changes, not a rebuilt release bundle. Run lint, typecheck, tests and build before installing.
-

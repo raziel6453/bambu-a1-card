@@ -1,5 +1,5 @@
 {
-  "name": "Bambu Lab A1 Card",
+  "name": "Bambu Lab A1 Card (Spoolman AMS)",
   "render_readme": true,
   "filename": "bambu-a1-card.js",
   "homeassistant": "2024.11.0"

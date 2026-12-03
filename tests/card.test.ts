@@ -205,3 +205,45 @@ describe("rendering", () => {
     expect($(el, ".ams")).toBeNull();
   });
 });
+
+
+describe("Spoolman assignments", () => {
+  const ids = [1, 2, 3, 4].map(i => `select.ams_slot_${i}_spool`);
+  const resultId = "sensor.ams_assignment_result";
+  function assignmentHass(status = "idle", selected = "41") {
+    const hass = mockHass({ status });
+    ids.forEach((id, i) => {
+      hass.states[id] = { entity_id: id, state: i === 0 ? selected : "0", attributes: { options: ["0", "41", "42"] } };
+    });
+    hass.states["sensor.spoolman_spool_41"] = {
+      entity_id: "sensor.spoolman_spool_41", state: "750",
+      attributes: { id: 41, filament_id: 1, filament_name: "Olive PLA", remaining_weight: 750 }
+    };
+    return hass;
+  }
+  it("renders the four physical slots, sends selection, and waits for HA state", async () => {
+    const el = await mount({ status: "idle" }, { spool_assignment_entities: ids, spool_assignment_result_entity: resultId });
+    const hass = assignmentHass();
+    el.hass = hass;
+    await el.updateComplete;
+    const selects = $$(el, ".assignment-slot select") as HTMLSelectElement[];
+    expect(selects.map(s => s.getAttribute("aria-label"))).toEqual([1, 3, 2, 4].map(i => `AMS slot ${i} spool`));
+    expect(selects[0].selectedOptions[0].textContent).toContain("#41 · Olive PLA · 750 g");
+    selects[0].value = "42";
+    selects[0].dispatchEvent(new Event("change"));
+    expect(hass.calls).toContainEqual(["select", "select_option", { entity_id: ids[0], option: "42" }]);
+    expect(selects[0].value).toBe("41");
+    el.hass = { ...hass, states: { ...hass.states, [ids[0]]: { ...hass.states[ids[0]], state: "42" } } };
+    await el.updateComplete;
+    expect(selects[0].value).toBe("42");
+  });
+  it("locks during printing and shows the bot rejection", async () => {
+    const el = await mount({}, { spool_assignment_entities: ids, spool_assignment_result_entity: resultId });
+    const hass = assignmentHass("running");
+    hass.states[resultId] = { entity_id: resultId, state: "Rejected", attributes: { error: "Already assigned" } };
+    el.hass = hass;
+    await el.updateComplete;
+    expect(($$(el, ".assignment-slot select") as HTMLSelectElement[]).every(s => s.disabled)).toBe(true);
+    expect($(el, ".assignment-error")?.textContent).toContain("Already assigned");
+  });
+});

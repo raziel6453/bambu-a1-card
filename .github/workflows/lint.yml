@@ -2,15 +2,20 @@ name: Lint and Test
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/spoolman-ams]
   pull_request:
     branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -19,3 +24,7 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - run: npm run build
+      - name: Committed bundle matches the sources (HACS serves it)
+        run: git diff --exit-code -- dist
+      - run: npm audit --audit-level=high
